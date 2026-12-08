@@ -1,5 +1,7 @@
 # lwojcik.github_action_runner
 
+[![CircleCI](https://dl.circleci.com/status-badge/img/circleci/V1dwBRtheV4cbV1fcyMadH/SBigsgXLEku4SUEvFm6QFk/tree/main.svg?style=svg)](https://dl.circleci.com/status-badge/redirect/circleci/V1dwBRtheV4cbV1fcyMadH/SBigsgXLEku4SUEvFm6QFk/tree/main)
+
 Sets up self-hosted GitHub Actions runners on Debian, one per private repo or org.
 
 - The runner release is pinned and checksum-verified, with auto-update off.

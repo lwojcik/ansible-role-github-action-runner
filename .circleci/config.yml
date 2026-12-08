@@ -1,0 +1,24 @@
+---
+version: 2.1
+
+jobs:
+  check:
+    docker:
+      - image: cimg/python:3.13
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Install the test tools
+          command: pip install -r requirements-test.txt
+      - run:
+          name: Lint Ansible
+          command: ansible-lint
+      - run:
+          name: Lint shell scripts
+          command: shellcheck --shell=sh .githooks/commit-msg scripts/*.sh
+
+workflows:
+  test:
+    jobs:
+      - check

@@ -1,0 +1,39 @@
+# Managed by Ansible
+[Unit]
+Description=GitHub Actions runner for {{ github_runner_name }}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ github_runner_user }}
+Group={{ github_runner_user }}
+WorkingDirectory={{ github_runner_dir }}
+Environment=HOME={{ github_runner_dir }}
+ExecStart={{ github_runner_dir }}/run.sh
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=5min
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={{ github_runner_dir }}
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+# Nothing a workflow does needs these. Deliberately NOT set, because jobs run arbitrary code:
+# MemoryDenyWriteExecute (the runner's .NET JIT needs W+X), RestrictNamespaces (Chromium and
+# bubblewrap sandboxes), SystemCallFilter, ProcSubset/ProtectProc (/proc/cpuinfo for builds).
+CapabilityBoundingSet=
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

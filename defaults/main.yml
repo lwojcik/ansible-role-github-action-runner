@@ -1,0 +1,70 @@
+---
+# Repos (owner/repo) that get a self-hosted runner on this server. Set it per host. Private repos only: a public repo would let
+# forked pull requests run arbitrary code here. Empty or invalid entries fail the run.
+# github_runner_repos: []
+
+# Orgs (organisation names) that get one org-wide runner each, serving every repo the runner group
+# allows. Needs github_runner_org_group: the name of a runner
+# group in the org that is limited to selected private repos and does not allow public repos (the
+# role checks it). Create the group under the org's Settings > Actions > Runner groups.
+# github_runner_orgs: []
+github_runner_org_group: ""
+
+# Runners are named <prefix>-<owner>-<repo> in GitHub's list, so the prefix must differ per host.
+github_runner_name_prefix: "{{ inventory_hostname }}"
+
+# Debian packages the runner needs, on the host and in the Docker image. The libicu and libssl
+# package names are those of Debian 13.
+github_runner_packages: [ca-certificates, curl, git, libatomic1, libicu76, libkrb5-3, libssl3t64, tar, zlib1g, zstd]
+
+# Runner release to install, pinned. The checksums come from the release notes at
+# https://github.com/actions/runner/releases; update the version and both checksums together.
+# The runner is installed with auto-update off, so a bump here is how it gets updated. GitHub
+# stops handing jobs to runners that are more than a few weeks behind, so bump it now and then.
+github_runner_version: "2.338.2"
+github_runner_checksums:
+  x64: baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
+  arm64: 670adb2f268fe21dcbb58b3db0e0aa9d5b3bddfe2c651481336e561ff86de945
+
+# Each runner lives in <base_dir>/<owner>-<repo> and runs as the user ghr-<owner>-<repo>.
+github_runner_base_dir: /opt/github-runner
+github_runner_download_dir: /var/cache/github-runner
+
+# Labels added to the default ones (self-hosted, Linux, X64).
+github_runner_labels: []
+
+# Clean the work directories of idle runners: workspaces and logs older than this many days.
+github_runner_cleanup_calendar: "*-*-* 04:30:00"
+github_runner_cleanup_days: 3
+
+# How often the service check runs (a failing runner service is mailed through alert).
+github_runner_check_calendar: "*:0/5"
+
+# Set to true to remove runners of repos that were taken off the list even when GitHub can't be
+# reached to unregister them (delete the stale entry under the repo's Settings > Actions > Runners).
+github_runner_skip_unregister: false
+
+# "host" runs each runner as a systemd service under its own unprivileged user. "docker" runs each
+# one in a container instead (needs Docker installed): a runner image built here from the
+# pinned release, no Docker socket, no capabilities, read-only root filesystem. Jobs in docker mode
+# cannot run docker commands or build images, and cannot use sudo or apt. Switching modes
+# unregisters the runners of the other mode.
+github_runner_mode: host
+
+# Docker mode settings. The base image is pinned by digest; bump it (and the tag) together now and
+# then to pick up Debian security updates, since the image is only rebuilt when something changes.
+github_runner_docker_base_image: "debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2"
+github_runner_docker_dir: /opt/github-runner-docker
+# Limits per runner container. Empty means no limit.
+github_runner_docker_memory: 2g
+github_runner_docker_cpus: "2"
+github_runner_docker_pids_limit: 4096
+# Size of the in-memory /tmp of each runner container.
+github_runner_docker_tmp_size: 1g
+
+# Optional read-only GitHub token (keep it in your inventory or vault). With it, the service
+# check also asks GitHub whether each runner is online and mails when it is offline or missing
+# although its process runs. A fine-grained token is enough: for org runners, the org as resource
+# owner with "Self-hosted runners: Read"; for repo runners, those repos with "Administration: Read".
+# It can't register runners or touch code. Without it, only the local service or container is checked.
+# github_runner_status_token: "github_pat_..."

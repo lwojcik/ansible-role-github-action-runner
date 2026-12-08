@@ -1,0 +1,135 @@
+---
+# Runners as containers (github_runner_mode: docker): one Compose service per repo or org, on an
+# image built here from the pinned, checksum-verified runner release. Expects the list and checks
+# from main.yml, github_runner_arch and github_runner_tarball. The containers get no Docker socket,
+# no capabilities and a read-only root filesystem; each keeps its registration and work directory
+# in its own named volume, so a restart or reboot needs no new token.
+- name: Check that Docker is installed
+  ansible.builtin.stat:
+    path: /usr/bin/docker
+  register: github_runner_docker_bin
+
+- name: Check that Docker is ready for the runners
+  ansible.builtin.assert:
+    that:
+      - github_runner_docker_bin.stat.exists
+      - github_runner_targets | map(attribute='slug') | select('match', '^[a-z0-9]') | list | length == github_runner_targets | length
+    fail_msg: >-
+      Docker mode needs Docker installed, and every runner name must start with a letter or digit.
+    quiet: true
+
+- name: Remove host runners left from host mode
+  ansible.builtin.include_tasks: remove_host.yml
+  vars:
+    github_runner_keep_slugs: []
+
+- name: Create the directories for the image and compose.yaml
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ github_runner_docker_dir }}"
+    - "{{ github_runner_docker_dir }}/image"
+
+- name: Write the image build files
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ github_runner_docker_dir }}/image/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: Dockerfile.j2, dest: Dockerfile }
+    - { src: runner-entrypoint.sh.j2, dest: entrypoint.sh }
+  register: github_runner_docker_files
+
+# The tag follows the runner version and the build files, so changing either builds a new image.
+- name: Work out the image tag
+  ansible.builtin.set_fact:
+    github_runner_docker_tag: >-
+      {{ github_runner_version }}-{{ (github_runner_docker_files.results | map(attribute='checksum') | join(',')) | hash('sha1') | truncate(10, true, '') }}
+
+- name: Work out the image name
+  ansible.builtin.set_fact:
+    github_runner_docker_image: "{{ github_runner_docker_image_name }}:{{ github_runner_docker_tag | trim }}"
+
+- name: Check whether the image is built
+  ansible.builtin.command:
+    argv: [docker, image, inspect, --format=ok, "{{ github_runner_docker_image }}"]
+  register: github_runner_docker_inspect
+  changed_when: false
+  failed_when: false
+
+- name: Build the runner image
+  ansible.builtin.command:
+    argv:
+      - docker
+      - build
+      - --pull
+      - --tag={{ github_runner_docker_image }}
+      - "{{ github_runner_docker_dir }}/image"
+  changed_when: true
+  when: github_runner_docker_inspect.rc != 0
+
+- name: Unregister and remove runners that are no longer listed
+  ansible.builtin.include_tasks: docker_remove.yml
+  vars:
+    github_runner_keep_slugs: "{{ github_runner_targets | map(attribute='slug') | list }}"
+
+- name: Write compose.yaml
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ github_runner_docker_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+  register: github_runner_docker_compose
+
+# Creates the containers and volumes without starting them, so a runner can be registered into its
+# volume before it first starts.
+- name: Create the runner containers and volumes
+  ansible.builtin.command:
+    argv: [docker, compose, up, --no-start, --quiet-pull]
+    chdir: "{{ github_runner_docker_dir }}"
+  changed_when: false
+
+- name: Register the runners that are not registered yet
+  ansible.builtin.include_tasks: docker_runner.yml
+  vars:
+    github_runner_name: "{{ runner_entry.name }}"
+    github_runner_kind: "{{ runner_entry.kind }}"
+    github_runner_scope: "{{ runner_entry.scope }}"
+    github_runner_slug: "{{ runner_entry.slug }}"
+  loop: "{{ github_runner_targets }}"
+  loop_control:
+    loop_var: runner_entry
+    label: "{{ runner_entry.name }}"
+
+- name: Start the runners
+  ansible.builtin.command:
+    argv: [docker, compose, up, --detach, --remove-orphans, --wait, --wait-timeout, "60"]
+    chdir: "{{ github_runner_docker_dir }}"
+  changed_when: false
+
+- name: List the runner images
+  ansible.builtin.command:
+    argv:
+      - docker
+      - image
+      - ls
+      - "{{ github_runner_docker_image_name }}"
+      - --format
+      - "{% raw %}{{.Tag}}{% endraw %}"
+  register: github_runner_docker_tags
+  changed_when: false
+
+- name: Delete the images of earlier versions
+  ansible.builtin.command:
+    argv: [docker, image, rm, "{{ github_runner_docker_image_name }}:{{ item }}"]
+  register: github_runner_docker_rmi
+  changed_when: github_runner_docker_rmi.rc == 0
+  failed_when: false
+  loop: "{{ github_runner_docker_tags.stdout_lines | reject('equalto', github_runner_docker_tag | trim) | list }}"

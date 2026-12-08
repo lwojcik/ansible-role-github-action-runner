@@ -1,0 +1,26 @@
+---
+# Unregisters and removes the host runners whose slug is not in github_runner_keep_slugs. In docker
+# mode the list is empty, so runners from an earlier host mode go away before containers take over.
+- name: Check whether there are host runners
+  ansible.builtin.stat:
+    path: "{{ github_runner_base_dir }}"
+  register: github_runner_base_stat
+
+- name: List the existing runners
+  ansible.builtin.find:
+    paths: "{{ github_runner_base_dir }}"
+    file_type: directory
+  register: github_runner_existing
+  when: github_runner_base_stat.stat.exists
+
+- name: Remove the runners that are not wanted
+  ansible.builtin.include_tasks: remove.yml
+  vars:
+    github_runner_slug: "{{ dir.path | basename }}"
+    github_runner_user: "ghr-{{ dir.path | basename }}"
+    github_runner_dir: "{{ dir.path }}"
+  loop: "{{ github_runner_existing.files | default([]) }}"
+  loop_control:
+    loop_var: dir
+    label: "{{ dir.path | basename }}"
+  when: dir.path | basename not in github_runner_keep_slugs

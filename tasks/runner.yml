@@ -1,0 +1,105 @@
+---
+# One runner, for a repo or an org. Expects github_runner_name, _kind, _scope, _slug, _user and _dir.
+# No sudo and no docker group: the runner user is a plain system account without a login shell.
+- name: "Create the runner user for {{ github_runner_name }}"
+  ansible.builtin.user:
+    name: "{{ github_runner_user }}"
+    system: true
+    create_home: false
+    home: "{{ github_runner_dir }}"
+    shell: /usr/sbin/nologin
+    comment: "GitHub runner for {{ github_runner_name }}"
+
+- name: "Create the runner directory for {{ github_runner_name }}"
+  ansible.builtin.file:
+    path: "{{ github_runner_dir }}"
+    state: directory
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_user }}"
+    mode: "0750"
+
+- name: "Read the installed version for {{ github_runner_name }}"
+  ansible.builtin.slurp:
+    src: "{{ github_runner_dir }}/.runner-version"
+  register: github_runner_installed
+  failed_when: false
+
+- name: "Stop the service before an update for {{ github_runner_name }}"
+  ansible.builtin.systemd_service:
+    name: "github-runner-{{ github_runner_slug }}.service"
+    state: stopped
+  when:
+    - github_runner_installed.content is defined
+    - (github_runner_installed.content | b64decode | trim) != github_runner_version
+
+- name: "Unpack the runner for {{ github_runner_name }}"
+  ansible.builtin.unarchive:
+    src: "{{ github_runner_download_dir }}/{{ github_runner_tarball }}"
+    dest: "{{ github_runner_dir }}"
+    remote_src: true
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_user }}"
+  when: github_runner_installed.content is not defined or (github_runner_installed.content | b64decode | trim) != github_runner_version
+  register: github_runner_unpacked
+
+- name: "Record the installed version for {{ github_runner_name }}"
+  ansible.builtin.copy:
+    content: "{{ github_runner_version }}\n"
+    dest: "{{ github_runner_dir }}/.runner-version"
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_user }}"
+    mode: "0644"
+
+- name: "Check whether it is registered for {{ github_runner_name }}"
+  ansible.builtin.stat:
+    path: "{{ github_runner_dir }}/.runner"
+  register: github_runner_registered
+
+# The registration token is short-lived (one hour) and fetched here, on the machine running the
+# playbook. It reaches config.sh through the environment, so it is not visible in the process list.
+- name: "Get a registration token for {{ github_runner_name }}"
+  ansible.builtin.command:
+    argv: [gh, api, --method, POST, "{{ github_runner_scope }}/actions/runners/registration-token", --jq, .token]
+  delegate_to: localhost
+  become: false
+  register: github_runner_token
+  changed_when: false
+  no_log: true
+  when: not github_runner_registered.stat.exists
+
+- name: "Register the runner for {{ github_runner_name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ [github_runner_dir ~ '/config.sh', '--unattended', '--disableupdate', '--replace',
+      '--url', 'https://github.com/' ~ github_runner_name, '--name', github_runner_name_prefix ~ '-' ~ github_runner_slug,
+      '--work', '_work']
+      + (['--labels', github_runner_labels | join(',')] if github_runner_labels else [])
+      + (['--runnergroup', github_runner_org_group] if github_runner_kind == 'org' else []) }}
+  args:
+    chdir: "{{ github_runner_dir }}"
+  environment:
+    ACTIONS_RUNNER_INPUT_TOKEN: "{{ github_runner_token.stdout | trim }}"
+    HOME: "{{ github_runner_dir }}"
+  become: true
+  become_user: "{{ github_runner_user }}"
+  # The token travels in the environment and config.sh doesn't print it, so the output can be shown.
+  vars:
+    ansible_remote_tmp: /tmp/.ansible-runner
+  changed_when: true
+  when: not github_runner_registered.stat.exists
+
+- name: "Install the service for {{ github_runner_name }}"
+  ansible.builtin.template:
+    src: github-runner.service.j2
+    dest: "/etc/systemd/system/github-runner-{{ github_runner_slug }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: github_runner_unit
+
+- name: "Start the service for {{ github_runner_name }}"
+  ansible.builtin.systemd_service:
+    name: "github-runner-{{ github_runner_slug }}.service"
+    enabled: true
+    state: "{{ 'restarted' if github_runner_unpacked is changed or github_runner_unit is changed else 'started' }}"
+    daemon_reload: "{{ github_runner_unit is changed }}"

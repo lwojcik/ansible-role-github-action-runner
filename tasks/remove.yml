@@ -1,0 +1,74 @@
+---
+# Removes the runner in github_runner_dir, whose repo was taken off the list.
+- name: "Read the repo or org it was registered for for {{ github_runner_slug }}"
+  ansible.builtin.slurp:
+    src: "{{ github_runner_dir }}/.runner"
+  register: github_runner_old
+  failed_when: false
+
+- name: "Work out the repo or org for {{ github_runner_slug }}"
+  ansible.builtin.set_fact:
+    github_runner_old_repo: >-
+      {{ (github_runner_old.content | default('') | b64decode)
+      | regex_findall('"gitHubUrl"\\s*:\\s*"https://github.com/([^"]+)"') | first | default('') }}
+
+- name: "Stop the service for {{ github_runner_slug }}"
+  ansible.builtin.systemd_service:
+    name: "github-runner-{{ github_runner_slug }}.service"
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: "Get a removal token for {{ github_runner_slug }}"
+  ansible.builtin.command:
+    argv:
+      - gh
+      - api
+      - --method
+      - POST
+      - "{{ 'repos' if '/' in github_runner_old_repo else 'orgs' }}/{{ github_runner_old_repo }}/actions/runners/remove-token"
+      - --jq
+      - .token
+  delegate_to: localhost
+  become: false
+  register: github_runner_remove_token
+  changed_when: false
+  no_log: true
+  when:
+    - github_runner_old_repo | length > 0
+    - not github_runner_skip_unregister | bool
+
+- name: "Unregister the runner from GitHub for {{ github_runner_slug }}"
+  ansible.builtin.command:
+    argv: [./config.sh, remove]
+  args:
+    chdir: "{{ github_runner_dir }}"
+  environment:
+    ACTIONS_RUNNER_INPUT_TOKEN: "{{ github_runner_remove_token.stdout | trim }}"
+    HOME: "{{ github_runner_dir }}"
+  become: true
+  become_user: "{{ github_runner_user }}"
+  # The token travels in the environment and config.sh doesn't print it, so the output can be shown.
+  vars:
+    ansible_remote_tmp: /tmp/.ansible-runner
+  changed_when: true
+  when:
+    - github_runner_old_repo | length > 0
+    - not github_runner_skip_unregister | bool
+
+- name: "Remove the service, the directory and the user for {{ github_runner_slug }}"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "/etc/systemd/system/github-runner-{{ github_runner_slug }}.service"
+    - "{{ github_runner_dir }}"
+
+- name: "Remove the user for {{ github_runner_slug }}"
+  ansible.builtin.user:
+    name: "{{ github_runner_user }}"
+    state: absent
+
+- name: "Reload systemd for {{ github_runner_slug }}"
+  ansible.builtin.systemd_service:
+    daemon_reload: true

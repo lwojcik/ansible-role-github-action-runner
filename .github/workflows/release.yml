@@ -1,0 +1,48 @@
+---
+name: Release
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  statuses: read
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN }}
+
+      - name: Require the CircleCI tests to have passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status?per_page=100" \
+            --jq '.statuses[] | select(.state == "success") | .context')
+          for context in "ci/circleci: check"; do
+            if ! printf '%s\n' "$passed" | grep -Fqx "$context"; then
+              echo "::error::$context has not passed on $GITHUB_SHA"
+              exit 1
+            fi
+          done
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install the release tools
+        run: pip install -r requirements-test.txt -r requirements-release.txt
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GALAXY_API_KEY: ${{ secrets.GALAXY_API_KEY }}
+        run: scripts/release.sh

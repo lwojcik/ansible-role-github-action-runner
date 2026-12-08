@@ -1,0 +1,28 @@
+# Managed by Ansible. Runner image for github_runner_mode: docker.
+# The runner release is checksum-verified. There is no Docker client in it, and no sudo.
+FROM {{ github_runner_docker_base_image }}
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        {{ (github_runner_packages + ['procps', 'unzip']) | unique | sort | join(' ') }} \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN useradd --uid {{ github_runner_docker_uid }} --user-group --home-dir /home/runner --create-home --shell /usr/sbin/nologin runner
+
+RUN mkdir /opt/actions-runner \
+ && curl -fsSL -o /tmp/runner.tar.gz "https://github.com/actions/runner/releases/download/v{{ github_runner_version }}/{{ github_runner_tarball }}" \
+ && echo "{{ github_runner_checksums[github_runner_arch] }}  /tmp/runner.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/runner.tar.gz -C /opt/actions-runner \
+ && rm /tmp/runner.tar.gz
+
+COPY entrypoint.sh /usr/local/bin/runner-entrypoint
+RUN chmod 0755 /usr/local/bin/runner-entrypoint \
+ && mkdir /home/runner/actions-runner \
+ && chown runner:runner /home/runner/actions-runner
+
+ENV HOME=/home/runner \
+    RUNNER_VERSION={{ github_runner_version }}
+USER runner
+WORKDIR /home/runner/actions-runner
+ENTRYPOINT ["/usr/local/bin/runner-entrypoint"]
+CMD ["run"]

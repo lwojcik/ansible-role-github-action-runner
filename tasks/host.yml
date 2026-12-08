@@ -1,0 +1,50 @@
+---
+# Runners as systemd services on the host, one unprivileged user each (github_runner_mode: host).
+# Expects the list and checks from main.yml, github_runner_arch and github_runner_tarball.
+# Runners a previous docker mode left behind are unregistered first, so no name is registered twice.
+- name: Remove runners that a previous docker mode left behind
+  ansible.builtin.include_tasks: docker_remove.yml
+  vars:
+    github_runner_keep_slugs: []
+
+- name: Install what the runner needs
+  ansible.builtin.apt:
+    name: "{{ github_runner_packages }}"
+    state: present
+
+- name: Create the directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: ["{{ github_runner_base_dir }}", "{{ github_runner_download_dir }}"]
+
+- name: Download the runner and verify its checksum
+  ansible.builtin.get_url:
+    url: "https://github.com/actions/runner/releases/download/v{{ github_runner_version }}/{{ github_runner_tarball }}"
+    dest: "{{ github_runner_download_dir }}/{{ github_runner_tarball }}"
+    checksum: "sha256:{{ github_runner_checksums[github_runner_arch] }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Set up one runner per repo
+  ansible.builtin.include_tasks: runner.yml
+  vars:
+    github_runner_name: "{{ runner_entry.name }}"
+    github_runner_kind: "{{ runner_entry.kind }}"
+    github_runner_scope: "{{ runner_entry.scope }}"
+    github_runner_slug: "{{ runner_entry.slug }}"
+    github_runner_user: "ghr-{{ runner_entry.slug }}"
+    github_runner_dir: "{{ github_runner_base_dir }}/{{ runner_entry.slug }}"
+  loop: "{{ github_runner_targets }}"
+  loop_control:
+    loop_var: runner_entry
+    label: "{{ runner_entry.name }}"
+
+- name: Remove runners of repos that are no longer listed
+  ansible.builtin.include_tasks: remove_host.yml
+  vars:
+    github_runner_keep_slugs: "{{ github_runner_targets | map(attribute='slug') | list }}"

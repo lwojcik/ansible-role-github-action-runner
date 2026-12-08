@@ -1,0 +1,42 @@
+# Shared by runner-check and runner-check-docker (included by Ansible, not run on its own).
+# github_status <slug>: asks GitHub whether the runner is online. Prints online, offline or
+# missing. When GitHub can't be asked it prints the reason and returns 1, and the caller must not
+# report the runner as down. The token lives in a curl config file, so it is never on a command line.
+github_scope() {
+    case $1 in
+{% for t in github_runner_targets %}
+        {{ t.slug }}) echo {{ t.scope }} ;;
+{% endfor %}
+        *) return 1 ;;
+    esac
+}
+github_status() {
+    scope=$(github_scope "$1") || { echo "No GitHub scope is known for $1."; return 1; }
+    body=$(mktemp) || return 1
+    code=$(curl --silent --show-error --max-time 20 --config {{ github_runner_status_token_file }} \
+        --output "$body" --write-out '%{http_code}' \
+        "https://api.github.com/$scope/actions/runners?per_page=100" 2>&1) || {
+        echo "curl failed for $scope/actions/runners: $code"; rm -f "$body"; return 1; }
+    if [ "$code" != 200 ]; then
+        echo "GitHub answered HTTP $code for $scope/actions/runners: $(head -c 300 "$body")"
+        rm -f "$body"; return 1
+    fi
+    jq -r --arg n "{{ github_runner_name_prefix }}-$1" '[.runners[] | select(.name == $n) | .status][0] // "missing"' "$body" \
+        || { echo "Could not read GitHub's answer for $scope/actions/runners."; rm -f "$body"; return 1; }
+    rm -f "$body"
+}
+
+# check_github <slug>: reports whether GitHub sees the runner online, or that it can't ask.
+check_github() {
+    if ! gh_state=$(github_status "$1"); then
+        echo "$gh_state" | report_fail runner runner-github-api "Can't check the GitHub runner status" authpriv.warning
+        return 0
+    fi
+    report_ok runner runner-github-api "GitHub runner status can be read"
+    if [ "$gh_state" = online ]; then
+        report_ok runner "runner-$1-github" "runner $1 is online in GitHub"
+    else
+        echo "The runner process on this server is up, but GitHub lists runner {{ github_runner_name_prefix }}-$1 as $gh_state, so it takes no jobs. Check its logs and re-run the github_runner playbook if the registration is gone." \
+            | report_fail runner "runner-$1-github" "GitHub shows runner $1 as $gh_state" authpriv.err
+    fi
+}

@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  role_name: github_action_runner
+  namespace: lwojcik
+  author: Łukasz Wójcik
+  description: Self-hosted GitHub Actions runners on Debian, as sandboxed services or containers.
+  license: MIT
+  min_ansible_version: "2.21"
+  platforms:
+    - name: Debian
+      versions: [trixie]
+  galaxy_tags: [github, actions, runner, debian, ci]
+dependencies: []

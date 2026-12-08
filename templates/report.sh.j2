@@ -1,0 +1,21 @@
+# Logs a result to the journal. If /usr/local/sbin/alert exists, it is also told:
+# `alert --key <key> <subject>` with the details on stdin, or `alert --clear <key>`.
+# ALERT_COMMAND can point at another alert command (used by tests).
+alert_command=${ALERT_COMMAND:-/usr/local/sbin/alert}
+
+# report_ok <tag> <key> <message>
+# Logs the message and forgets the last alert for <key>, so a problem that comes back is mailed again.
+report_ok() {
+    logger -t "$1" -p authpriv.info "$3"
+    [ -x "$alert_command" ] && "$alert_command" --clear "$2"
+    return 0
+}
+
+# report_fail <tag> <key> <subject> <priority>   (the details are read from stdin)
+# Logs the details and mails them once per distinct result under <key>, not on every run.
+report_fail() {
+    report_details=$(cat)
+    printf '%s\n' "$report_details" | logger -t "$1" -p "$4"
+    [ -x "$alert_command" ] && printf '%s\n' "$report_details" | "$alert_command" --key "$2" "$3"
+    return 0
+}

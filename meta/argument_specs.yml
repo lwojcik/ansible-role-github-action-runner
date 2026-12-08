@@ -1,0 +1,92 @@
+---
+argument_specs:
+  main:
+    short_description: Run one self-hosted GitHub Actions runner per listed private repo.
+    options:
+      github_runner_repos:
+        type: list
+        description: Repos (owner/repo) that get a runner. Private repos only.
+        elements: str
+      github_runner_orgs:
+        type: list
+        description: Orgs that get an org-wide runner. Needs github_runner_org_group.
+        elements: str
+      github_runner_org_group:
+        type: str
+        description: Runner group for org runners, limited to selected private repos.
+        default: ''
+      github_runner_name_prefix:
+        type: str
+        description: Runners are named <prefix>-<owner>-<repo> in GitHub. Default is inventory_hostname.
+      github_runner_packages:
+        type: list
+        elements: str
+        description: Debian packages the runner needs, on the host and in the Docker image.
+      github_runner_version:
+        type: str
+        description: Runner release to install.
+        default: "2.338.2"
+      github_runner_checksums:
+        type: dict
+        description: SHA-256 of the release tarball per architecture (x64, arm64).
+      github_runner_base_dir:
+        type: path
+        description: Directory with one subdirectory per runner.
+        default: /opt/github-runner
+      github_runner_download_dir:
+        type: path
+        description: Where the release tarball is kept.
+        default: /var/cache/github-runner
+      github_runner_labels:
+        type: list
+        description: Labels added to the default ones.
+        default: []
+        elements: str
+      github_runner_cleanup_calendar:
+        type: str
+        description: systemd OnCalendar value for the work directory cleanup.
+        default: "*-*-* 04:30:00"
+      github_runner_cleanup_days:
+        type: int
+        description: Workspaces and logs of idle runners older than this many days are deleted.
+        default: 3
+      github_runner_check_calendar:
+        type: str
+        description: systemd OnCalendar value for the service check.
+        default: "*:0/5"
+      github_runner_status_token:
+        type: str
+        description: Read-only GitHub token; makes the service check compare each runner with GitHub's status.
+        default: ''
+      github_runner_skip_unregister:
+        type: bool
+        description: Remove runners of unlisted repos even if GitHub can't be reached.
+        default: false
+      github_runner_mode:
+        type: str
+        description: "host runs services under unprivileged users; docker runs each runner in a hardened container."
+        default: host
+        choices: [host, docker]
+      github_runner_docker_base_image:
+        type: str
+        description: Base image of the runner image in docker mode, pinned by digest.
+      github_runner_docker_dir:
+        type: path
+        description: Where docker mode keeps the image build files and compose.yaml.
+        default: /opt/github-runner-docker
+      github_runner_docker_memory:
+        type: str
+        description: Memory limit per runner container in docker mode (empty for none).
+        default: 2g
+      github_runner_docker_cpus:
+        type: str
+        description: CPU limit per runner container in docker mode (empty for none).
+        default: "2"
+      github_runner_docker_pids_limit:
+        type: int
+        description: Process limit per runner container in docker mode.
+        default: 4096
+      github_runner_docker_tmp_size:
+        type: str
+        description: Size of the in-memory /tmp of each runner container.
+        default: 1g

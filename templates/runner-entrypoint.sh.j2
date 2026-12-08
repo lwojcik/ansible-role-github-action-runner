@@ -1,0 +1,31 @@
+#!/bin/sh
+# Managed by Ansible. Entry point of the runner image.
+#   run                 start the runner (it must be registered)
+#   register <options>  register it with config.sh; the token is in ACTIONS_RUNNER_INPUT_TOKEN
+#   remove              unregister it; the token is in ACTIONS_RUNNER_INPUT_TOKEN
+# The runner lives in the container's volume (/home/runner), with its registration and work
+# directory. The release in the image is copied there when the version changes.
+set -eu
+dir=/home/runner/actions-runner
+if [ "$(cat "$dir/.runner-version" 2>/dev/null || true)" != "$RUNNER_VERSION" ]; then
+    cp -a /opt/actions-runner/. "$dir/"
+    printf '%s\n' "$RUNNER_VERSION" > "$dir/.runner-version"
+fi
+cd "$dir"
+mode=${1:-run}
+[ $# -eq 0 ] || shift
+case $mode in
+    run)
+        [ -f .runner ] || { echo "This runner is not registered yet; run the github-runner playbook." >&2; exit 1; }
+        exec ./run.sh
+        ;;
+    register)
+        exec ./config.sh --unattended --disableupdate --replace --work _work "$@"
+        ;;
+    remove)
+        exec ./config.sh remove
+        ;;
+    *)
+        exec "$mode" "$@"
+        ;;
+esac

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Managed by Ansible. Mails when a GitHub runner container is not running.
+{% include 'report.sh.j2' %}
+
+{% if github_runner_status_token | default('') | length > 0 %}
+{% include 'runner-github-status.j2' %}
+
+{% endif %}
+if ! docker info >/dev/null 2>&1; then
+    echo "The Docker daemon is not answering, so the GitHub runner containers can't be checked." \
+        | report_fail runner runner-docker "Docker is down, GitHub runners can't be checked" authpriv.err
+    exit 0
+fi
+report_ok runner runner-docker "Docker is running"
+for volume in $(docker volume ls --quiet --filter label={{ github_runner_docker_label }}=true); do
+    slug=${volume#ghr-}
+    state=$(docker inspect --format '{% raw %}{{.State.Status}}{% endraw %}' "github-runner-$slug" 2>/dev/null || echo missing)
+    if [ "$state" = running ]; then
+        report_ok runner "runner-$slug" "runner $slug is running"
+{% if github_runner_status_token | default('') | length > 0 %}
+        check_github "$slug"
+{% endif %}
+    else
+        { echo "Container github-runner-$slug is $state."; docker logs --tail 20 "github-runner-$slug" 2>&1; } \
+            | report_fail runner "runner-$slug" "GitHub runner $slug is down" authpriv.err
+    fi
+done
+exit 0

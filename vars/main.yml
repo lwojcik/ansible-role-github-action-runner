@@ -1,0 +1,14 @@
+---
+# Internal to docker mode.
+github_runner_docker_image_name: github-runner
+github_runner_docker_uid: 10001
+github_runner_docker_label: local.github-runner
+# Flags every one-off container shares with the service containers in compose.yaml.j2.
+github_runner_docker_secure_flags:
+  - --read-only
+  - --cap-drop=ALL
+  - --security-opt=no-new-privileges
+  - "--user={{ github_runner_docker_uid }}:{{ github_runner_docker_uid }}"
+  - "--tmpfs=/tmp:size={{ github_runner_docker_tmp_size }}"
+# Where the read-only token for the GitHub status check is kept (a curl config file, root only).
+github_runner_status_token_file: /etc/github-runner.curl

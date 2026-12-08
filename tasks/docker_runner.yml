@@ -1,0 +1,37 @@
+---
+# Registers one container runner into its volume unless it already is. Expects github_runner_name,
+# _kind, _scope and _slug. The token is fetched on the machine running the playbook and reaches
+# config.sh through the environment of the container, never on a command line.
+- name: "Check whether it is registered for {{ github_runner_name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['docker', 'run', '--rm', '--network=none'] + github_runner_docker_secure_flags
+      + ['--volume=ghr-' ~ github_runner_slug ~ ':/home/runner', '--entrypoint=test', github_runner_docker_image,
+      '-f', '/home/runner/actions-runner/.runner'] }}
+  register: github_runner_docker_registered
+  changed_when: false
+  failed_when: github_runner_docker_registered.rc not in [0, 1]
+
+- name: "Get a registration token for {{ github_runner_name }}"
+  ansible.builtin.command:
+    argv: [gh, api, --method, POST, "{{ github_runner_scope }}/actions/runners/registration-token", --jq, .token]
+  delegate_to: localhost
+  become: false
+  register: github_runner_token
+  changed_when: false
+  no_log: true
+  when: github_runner_docker_registered.rc == 1
+
+- name: "Register the runner for {{ github_runner_name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['docker', 'run', '--rm', '-e', 'ACTIONS_RUNNER_INPUT_TOKEN'] + github_runner_docker_secure_flags
+      + ['--volume=ghr-' ~ github_runner_slug ~ ':/home/runner', github_runner_docker_image, 'register',
+      '--url', 'https://github.com/' ~ github_runner_name, '--name', github_runner_name_prefix ~ '-' ~ github_runner_slug]
+      + (['--labels', github_runner_labels | join(',')] if github_runner_labels else [])
+      + (['--runnergroup', github_runner_org_group] if github_runner_kind == 'org' else []) }}
+  environment:
+    ACTIONS_RUNNER_INPUT_TOKEN: "{{ github_runner_token.stdout | trim }}"
+  # config.sh doesn't print the token, so the output can be shown.
+  changed_when: true
+  when: github_runner_docker_registered.rc == 1

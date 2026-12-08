@@ -1,0 +1,12 @@
+#!/bin/sh
+# Managed by Ansible. Empties the work directories of idle runners so they don't
+# fill the disk: workspaces and logs older than {{ github_runner_cleanup_days }} days. Runners
+# with a job running are skipped. The tool cache (_work/_tool) is kept.
+for d in {{ github_runner_base_dir }}/*/; do
+    [ -d "$d" ] || continue
+    user=ghr-$(basename "$d")
+    pgrep -u "$user" -f Runner.Worker >/dev/null 2>&1 && continue
+    find "$d/_work" -mindepth 1 -maxdepth 1 ! -name _tool -mtime +{{ github_runner_cleanup_days }} -exec rm -rf {} + 2>/dev/null
+    find "$d/_diag" -type f -mtime +{{ github_runner_cleanup_days }} -delete 2>/dev/null
+done
+exit 0

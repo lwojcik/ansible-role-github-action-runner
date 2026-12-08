@@ -1,0 +1,7 @@
+# Managed by Ansible
+[Unit]
+Description=Clean the GitHub runner work directories
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/runner-cleanup
+Nice=10

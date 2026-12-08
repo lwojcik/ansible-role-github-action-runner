@@ -1,0 +1,39 @@
+---
+# Unregisters and removes the container runners whose slug is not in github_runner_keep_slugs (empty
+# in host mode, so runners from an earlier docker mode go away). Does nothing without Docker.
+- name: Check whether Docker is installed
+  ansible.builtin.stat:
+    path: /usr/bin/docker
+  register: github_runner_docker_present
+
+- name: List the runner volumes
+  ansible.builtin.command:
+    argv: [docker, volume, ls, --quiet, "--filter=label={{ github_runner_docker_label }}=true"]
+  register: github_runner_docker_volumes
+  changed_when: false
+  when: github_runner_docker_present.stat.exists
+
+- name: List the runner images
+  ansible.builtin.command:
+    argv:
+      - docker
+      - image
+      - ls
+      - "{{ github_runner_docker_image_name }}"
+      - --format
+      - "{% raw %}{{.Repository}}:{{.Tag}}{% endraw %}"
+  register: github_runner_docker_old_images
+  changed_when: false
+  when: github_runner_docker_present.stat.exists
+
+- name: Remove the runners that are not wanted
+  ansible.builtin.include_tasks: docker_remove_one.yml
+  vars:
+    github_runner_slug: "{{ volume | regex_replace('^ghr-', '') }}"
+    github_runner_docker_volume: "{{ volume }}"
+    # Any build works: only the runner's own config.sh in the volume is used.
+    github_runner_docker_any_image: "{{ github_runner_docker_old_images.stdout_lines | first | default('') }}"
+  loop: "{{ github_runner_docker_volumes.stdout_lines | default([]) }}"
+  loop_control:
+    loop_var: volume
+  when: (volume | regex_replace('^ghr-', '')) not in github_runner_keep_slugs

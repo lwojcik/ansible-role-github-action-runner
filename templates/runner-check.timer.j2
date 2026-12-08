@@ -1,0 +1,8 @@
+# Managed by Ansible
+[Unit]
+Description=Check the GitHub runner services
+[Timer]
+OnCalendar={{ github_runner_check_calendar }}
+Persistent=true
+[Install]
+WantedBy=timers.target

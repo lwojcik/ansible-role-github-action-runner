@@ -1,0 +1,9 @@
+# Managed by Ansible
+[Unit]
+Description=Clean the GitHub runner work directories
+[Timer]
+OnCalendar={{ github_runner_cleanup_calendar }}
+RandomizedDelaySec=30m
+Persistent=true
+[Install]
+WantedBy=timers.target

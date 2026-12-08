@@ -1,0 +1,38 @@
+# Managed by Ansible. One service per runner; each keeps its registration and work
+# directory in its own volume. No Docker socket, no capabilities, read-only root filesystem.
+name: github-runner
+services:
+{% for t in github_runner_targets %}
+  {{ t.slug }}:
+    image: {{ github_runner_docker_image }}
+    container_name: github-runner-{{ t.slug }}
+    restart: unless-stopped
+    init: true
+    user: "{{ github_runner_docker_uid }}:{{ github_runner_docker_uid }}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size={{ github_runner_docker_tmp_size }}
+{% if github_runner_docker_memory | string | length > 0 %}
+    mem_limit: {{ github_runner_docker_memory }}
+{% endif %}
+{% if github_runner_docker_cpus | string | length > 0 %}
+    cpus: {{ github_runner_docker_cpus }}
+{% endif %}
+    pids_limit: {{ github_runner_docker_pids_limit }}
+    stop_grace_period: 5m
+    labels:
+      {{ github_runner_docker_label }}: "true"
+    volumes:
+      - {{ t.slug }}:/home/runner
+{% endfor %}
+
+volumes:
+{% for t in github_runner_targets %}
+  {{ t.slug }}:
+    name: ghr-{{ t.slug }}
+    labels:
+      {{ github_runner_docker_label }}: "true"
+{% endfor %}

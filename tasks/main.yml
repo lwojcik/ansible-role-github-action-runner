@@ -109,6 +109,8 @@
     argv: [dpkg, --print-architecture]
   register: github_runner_dpkg_arch
   changed_when: false
+  # It only reads, and the tasks below need its output in a dry run too.
+  check_mode: false
 
 - name: Look up the release for this architecture
   ansible.builtin.set_fact:

@@ -24,7 +24,7 @@ In `requirements.yml`:
 ```yaml
 roles:
   - name: lwojcik.github_action_runner
-    version: v0.1.1
+    version: v0.1.2
 ```
 
 Then `ansible-galaxy install -r requirements.yml`.

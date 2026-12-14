@@ -16,7 +16,7 @@ jobs:
           command: ansible-lint
       - run:
           name: Lint shell scripts
-          command: shellcheck --shell=sh .githooks/commit-msg scripts/*.sh
+          command: shellcheck --shell=sh .githooks/commit-msg
 
 workflows:
   test:

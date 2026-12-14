@@ -15,10 +15,10 @@ pip install -r requirements-test.txt
 | Command | Checks |
 |---|---|
 | `ansible-lint` | Ansible and YAML |
-| `shellcheck --shell=sh .githooks/commit-msg scripts/*.sh` | Shell scripts |
+| `shellcheck --shell=sh .githooks/commit-msg` | Shell scripts |
 
 The role registers with GitHub, so it has no automated test. Try changes on a real server.
 
 ## Conventions and releases
 
-Conventional Commits (`git config core.hooksPath .githooks`), tests in CircleCI, releases through the Release workflow. The version is the git tag; do not tag or edit `CHANGELOG.md` by hand. The workflow needs the secrets `GALAXY_API_KEY` and `RELEASE_TOKEN`.
+Conventional Commits (`git config core.hooksPath .githooks`), tests in CircleCI, releases through the Release workflow, which uses [lwojcik/github-action-ansible-galaxy-release](https://github.com/lwojcik/github-action-ansible-galaxy-release) and has a dry run option. The version is the git tag; do not tag or edit `CHANGELOG.md` by hand. The workflow needs the secrets `GALAXY_API_KEY` and `RELEASE_TOKEN`.

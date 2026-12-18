@@ -1,17 +1,23 @@
 ---
 # Unregisters and removes the container runners whose slug is not in github_runner_keep_slugs (empty
-# in host mode, so runners from an earlier docker mode go away). Does nothing without Docker.
+# in host mode, so runners from an earlier docker mode go away). Does nothing without Docker
+# or while its daemon is stopped, since no container runner can be running then.
 - name: Check whether Docker is installed
   ansible.builtin.stat:
     path: /usr/bin/docker
   register: github_runner_docker_present
+
+- name: Check whether the Docker daemon is running
+  ansible.builtin.stat:
+    path: /var/run/docker.sock
+  register: github_runner_docker_socket
 
 - name: List the runner volumes
   ansible.builtin.command:
     argv: [docker, volume, ls, --quiet, "--filter=label={{ github_runner_docker_label }}=true"]
   register: github_runner_docker_volumes
   changed_when: false
-  when: github_runner_docker_present.stat.exists
+  when: github_runner_docker_present.stat.exists and github_runner_docker_socket.stat.exists
 
 - name: List the runner images
   ansible.builtin.command:
@@ -24,7 +30,7 @@
       - "{% raw %}{{.Repository}}:{{.Tag}}{% endraw %}"
   register: github_runner_docker_old_images
   changed_when: false
-  when: github_runner_docker_present.stat.exists
+  when: github_runner_docker_present.stat.exists and github_runner_docker_socket.stat.exists
 
 - name: Remove the runners that are not wanted
   ansible.builtin.include_tasks: docker_remove_one.yml

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+### Fixes
+
+- Skip the Docker runner cleanup while the daemon is stopped (#7)
+- Unregister runners taken off the list
+
 ## 0.1.2
 
 ### Fixes

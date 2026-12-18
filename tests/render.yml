@@ -1,0 +1,59 @@
+---
+# Renders every template of the role into <out>/plain and <out>/token (without and with the status
+# token), using the role's defaults. Run by tests/run.sh; it needs no server and no GitHub access.
+- name: Render the templates
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../defaults/main.yml
+    - ../vars/main.yml
+  vars:
+    github_runner_docker_image: github-runner:test
+    # What main.yml works out at run time.
+    github_runner_arch: x64
+    github_runner_tarball: "actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+    github_runner_targets:
+      - {kind: repo, name: Owner/Repo.Name, slug: owner-repo-name, scope: repos/Owner/Repo.Name}
+      - {kind: org, name: some-org, slug: org-some-org, scope: orgs/some-org}
+    # What runner.yml passes to github-runner.service.j2, which is rendered once per runner.
+    github_runner_name: Owner/Repo.Name
+    github_runner_slug: owner-repo-name
+    github_runner_user: ghr-owner-repo-name
+    github_runner_dir: "{{ github_runner_base_dir }}/owner-repo-name"
+    variants:
+      - {name: plain, token: ""}
+      - {name: token, token: ghp_test}
+    templates:
+      - Dockerfile
+      - compose.yaml
+      - github-runner.service
+      - report.sh
+      - runner-check
+      - runner-check-docker
+      - runner-check.service
+      - runner-check.timer
+      - runner-cleanup
+      - runner-cleanup-docker
+      - runner-cleanup.service
+      - runner-cleanup.timer
+      - runner-entrypoint.sh
+      - runner-github-status
+  tasks:
+    - name: Create the output directories
+      ansible.builtin.file:
+        path: "{{ out }}/{{ item.name }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ variants }}"
+
+    - name: Render each template
+      ansible.builtin.template:
+        src: "{{ playbook_dir | dirname }}/templates/{{ item.1 }}.j2"
+        dest: "{{ out }}/{{ item.0.name }}/{{ item.1 }}"
+        mode: "0755"
+      vars:
+        github_runner_status_token: "{{ item.0.token }}"
+      loop: "{{ variants | product(templates) | list }}"
+      loop_control:
+        label: "{{ item.0.name }}/{{ item.1 }}"

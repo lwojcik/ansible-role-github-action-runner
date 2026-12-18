@@ -1,0 +1,48 @@
+---
+driver:
+  name: docker
+platforms:
+  # Docker knows the container by this name alone, so no other project may use it.
+  - name: github-runner-trixie
+    image: debian:trixie-slim
+    dockerfile: Dockerfile.j2
+    command: /lib/systemd/systemd
+    # systemd needs a privileged container with access to the host's cgroups.
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+provisioner:
+  name: ansible
+  env:
+    # tests/molecule.sh links the role here under its Galaxy name.
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/.ansible/roles
+    # prepare.yml puts a stand-in for the GitHub CLI here. The role runs gh on the machine that
+    # runs Ansible, and never contacts GitHub in these tests.
+    PATH: ${MOLECULE_EPHEMERAL_DIRECTORY}/bin:${PATH}
+    GH_STUB_DIR: ${MOLECULE_EPHEMERAL_DIRECTORY}
+  inventory:
+    group_vars:
+      all:
+        github_runner_repos: [acme/app, acme/lib]
+        github_runner_name_prefix: box
+        # A fake release, built in prepare.yml and already in the download directory, so the
+        # role's download is skipped (its checksum matches).
+        github_runner_version: 0.0.0-test
+        github_runner_checksums:
+          x64: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') ~ '/release.sha256') | trim }}"
+          arm64: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') ~ '/release.sha256') | trim }}"
+verifier:
+  name: ansible
+scenario:
+  test_sequence:
+    - destroy
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - verify
+    - destroy

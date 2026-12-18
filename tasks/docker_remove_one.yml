@@ -23,7 +23,7 @@
   ansible.builtin.set_fact:
     github_runner_old_repo: >-
       {{ (github_runner_docker_old.stdout | default(''))
-      | regex_findall('"gitHubUrl"\\s*:\\s*"https://github.com/([^"]+)"') | first | default('') }}
+      | regex_findall('"gitHubUrl"\s*:\s*"https://github.com/([^"]+)"') | first | default('') }}
 
 - name: "Check that there is a way to unregister {{ github_runner_slug }}"
   ansible.builtin.assert:

@@ -10,7 +10,7 @@
   ansible.builtin.set_fact:
     github_runner_old_repo: >-
       {{ (github_runner_old.content | default('') | b64decode)
-      | regex_findall('"gitHubUrl"\\s*:\\s*"https://github.com/([^"]+)"') | first | default('') }}
+      | regex_findall('"gitHubUrl"\s*:\s*"https://github.com/([^"]+)"') | first | default('') }}
 
 - name: "Stop the service for {{ github_runner_slug }}"
   ansible.builtin.systemd_service:

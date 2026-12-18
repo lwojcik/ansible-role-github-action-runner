@@ -1,0 +1,16 @@
+#!/bin/sh
+# Stands in for the GitHub CLI on the machine that runs Ansible. Repos listed in
+# $GH_STUB_DIR/public are public; every other repo is private, and every org's runner group is
+# limited to selected private repos. Calls are logged in $GH_STUB_DIR/gh.log.
+echo "$*" >> "$GH_STUB_DIR/gh.log"
+case "$*" in
+    *registration-token*) echo REGTOKEN ;;
+    *remove-token*) echo REMOVETOKEN ;;
+    *runner-groups/*/repositories*) ;;
+    *runner-groups*) printf '1\tselected\tfalse\n' ;;
+    "api repos/"*)
+        repo=$2
+        if grep -qx "${repo#repos/}" "$GH_STUB_DIR/public" 2> /dev/null; then echo false; else echo true; fi
+        ;;
+    *) echo "gh stub: unexpected call: $*" >&2; exit 1 ;;
+esac

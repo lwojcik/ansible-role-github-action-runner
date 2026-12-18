@@ -1,0 +1,77 @@
+---
+- name: Prepare the machine that runs Ansible
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Create the directory for the GitHub CLI stand-in
+      ansible.builtin.file:
+        path: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/bin"
+        state: directory
+        mode: "0755"
+
+    - name: Install the GitHub CLI stand-in
+      ansible.builtin.copy:
+        src: gh
+        dest: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/bin/gh"
+        mode: "0755"
+
+- name: Prepare the server
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Update the package lists
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create the directories for the fake runner release
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [/root/fake-release, /var/cache/github-runner]
+
+    - name: Write the fake runner release
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/root/fake-release/{{ item }}"
+        mode: "0755"
+      loop: [config.sh, run.sh]
+
+    - name: Pack the fake runner release
+      ansible.builtin.command:
+        argv: [tar, -C, /root/fake-release, -czf, /var/cache/github-runner/actions-runner-linux-x64-0.0.0-test.tar.gz, config.sh, run.sh]
+        creates: /var/cache/github-runner/actions-runner-linux-x64-0.0.0-test.tar.gz
+
+    - name: Offer it for arm64 too
+      ansible.builtin.copy:
+        src: /var/cache/github-runner/actions-runner-linux-x64-0.0.0-test.tar.gz
+        dest: /var/cache/github-runner/actions-runner-linux-arm64-0.0.0-test.tar.gz
+        remote_src: true
+        mode: "0644"
+
+    - name: Read the checksum of the fake release
+      ansible.builtin.stat:
+        path: /var/cache/github-runner/actions-runner-linux-x64-0.0.0-test.tar.gz
+        checksum_algorithm: sha256
+      register: fake_release
+
+    - name: Let the fake runner write its log
+      ansible.builtin.file:
+        path: /var/tmp/fake-runner.log
+        state: touch
+        mode: "0666"
+        modification_time: preserve
+        access_time: preserve
+
+- name: Tell the inventory the checksum
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Write the checksum where the inventory reads it
+      ansible.builtin.copy:
+        content: "{{ hostvars[groups['all'][0]].fake_release.stat.checksum }}\n"
+        dest: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/release.sha256"
+        mode: "0644"

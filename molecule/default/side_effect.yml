@@ -1,0 +1,120 @@
+---
+# Changes the server after verify.yml and checks what happens. tests/molecule.sh runs this outside
+# the JUnit report, which would list the role's refusals as failed tests.
+- name: The service check sees a stopped runner
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Install an alert command that records its arguments
+      ansible.builtin.copy:
+        content: |
+          #!/bin/sh
+          echo "$*" >> /var/tmp/alert.log
+        dest: /usr/local/sbin/alert
+        mode: "0755"
+
+    - name: Run the service check with every runner up
+      ansible.builtin.command: /usr/local/sbin/runner-check
+      changed_when: false
+
+    - name: Stop a runner
+      ansible.builtin.systemd_service:
+        name: github-runner-acme-lib.service
+        state: stopped
+
+    - name: Run the service check again
+      ansible.builtin.command: /usr/local/sbin/runner-check
+      changed_when: false
+
+    - name: Read what was mailed
+      ansible.builtin.command: cat /var/tmp/alert.log
+      register: alerts
+      changed_when: false
+
+    - name: Assert that only the stopped runner is mailed
+      ansible.builtin.assert:
+        that:
+          - "'--clear runner-acme-app' in alerts.stdout_lines"
+          - "'--clear runner-acme-lib' in alerts.stdout_lines"
+          - alerts.stdout_lines | select('search', '^--key ') | list | length == 1
+          - alerts.stdout is search('--key runner-acme-lib GitHub runner acme-lib is down')
+        fail_msg: "{{ alerts.stdout }}"
+
+- name: Take a repo off the list
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Set up the runners for one repo
+      ansible.builtin.include_role:
+        name: lwojcik.github_action_runner
+      vars:
+        github_runner_repos: [acme/app]
+
+    - name: Read the registrations and what is left of the removed runner
+      ansible.builtin.shell: |
+        cat /var/tmp/fake-runner.log
+        echo "user=$(getent passwd ghr-acme-lib || echo none)"
+        echo "dir=$(ls -d /opt/github-runner/acme-lib 2>/dev/null || echo none)"
+        echo "unit=$(ls /etc/systemd/system/github-runner-acme-lib.service 2>/dev/null || echo none)"
+        echo "app=$(systemctl is-active github-runner-acme-app.service)"
+      register: after_removal
+      changed_when: false
+
+    - name: Assert that the removed runner is unregistered and gone, and the other is untouched
+      ansible.builtin.assert:
+        that:
+          - after_removal.stdout is search('(?m)^remove acme-lib token=REMOVETOKEN$')
+          - after_removal.stdout is not search('(?m)^remove acme-app')
+          - after_removal.stdout is search('user=none')
+          - after_removal.stdout is search('dir=none')
+          - after_removal.stdout is search('unit=none')
+          - after_removal.stdout is search('app=active')
+        fail_msg: "{{ after_removal.stdout }}"
+
+- name: Refuse repos and settings that cannot work
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Mark a repo as public on the machine that runs Ansible
+      ansible.builtin.copy:
+        content: "acme/open\n"
+        dest: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/public"
+        mode: "0644"
+      delegate_to: localhost
+
+    - name: Try a public repo
+      block:
+        - name: Use a public repo
+          ansible.builtin.include_role:
+            name: lwojcik.github_action_runner
+          vars:
+            github_runner_repos: [acme/app, acme/open]
+      rescue:
+        - name: Note that a public repo was refused
+          ansible.builtin.set_fact:
+            refused_public: true
+
+    - name: Try a repo name that is none
+      block:
+        - name: Use a repo name that is none
+          ansible.builtin.include_role:
+            name: lwojcik.github_action_runner
+          vars:
+            github_runner_repos: ["not a repo"]
+      rescue:
+        - name: Note that a repo name that is none was refused
+          ansible.builtin.set_fact:
+            refused_name: true
+
+    - name: Look for anything the refused runs set up
+      ansible.builtin.command: id ghr-acme-open
+      register: refused_user
+      changed_when: false
+      failed_when: false
+
+    - name: Assert that both were refused and nothing was set up
+      ansible.builtin.assert:
+        that:
+          - refused_public | default(false)
+          - refused_name | default(false)
+          - refused_user.rc != 0

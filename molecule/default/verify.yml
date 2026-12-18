@@ -1,0 +1,75 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the state of each runner
+      ansible.builtin.shell: |
+        for s in acme-app acme-lib; do
+            echo "$s dir-owner=$(stat -c %U /opt/github-runner/$s)"
+            echo "$s active=$(systemctl is-active github-runner-$s.service)"
+            echo "$s enabled=$(systemctl is-enabled github-runner-$s.service)"
+            echo "$s runner=$(cat /opt/github-runner/$s/.runner)"
+        done
+        echo "timers=$(systemctl is-active runner-check.timer) $(systemctl is-active runner-cleanup.timer)"
+        echo "check-mode=$(stat -c %a /usr/local/sbin/runner-check)"
+      register: state
+      changed_when: false
+
+    - name: Assert that each runner has its own user and a running service
+      ansible.builtin.assert:
+        that:
+          - state.stdout is search('acme-app dir-owner=ghr-acme-app')
+          - state.stdout is search('acme-lib dir-owner=ghr-acme-lib')
+          - state.stdout is search('acme-app active=active')
+          - state.stdout is search('acme-lib active=active')
+          - state.stdout is search('acme-app enabled=enabled')
+          - state.stdout is search('acme-lib enabled=enabled')
+        fail_msg: "{{ state.stdout }}"
+
+    - name: Assert that each runner is registered for its repo
+      ansible.builtin.assert:
+        that:
+          - >-
+            state.stdout is search('acme-app runner=.*"gitHubUrl":
+            "https://github.com/acme/app"')
+          - >-
+            state.stdout is search('acme-lib runner=.*"gitHubUrl":
+            "https://github.com/acme/lib"')
+        fail_msg: "{{ state.stdout }}"
+
+    - name: Assert that the check and cleanup timers run and the check script is private
+      ansible.builtin.assert:
+        that:
+          - state.stdout is search('timers=active active')
+          - state.stdout is search('check-mode=700')
+        fail_msg: "{{ state.stdout }}"
+
+    - name: Read the runner registrations
+      ansible.builtin.command: cat /var/tmp/fake-runner.log
+      register: registrations
+      changed_when: false
+
+    - name: Assert that each runner registered once, as its own user, under the prefixed name, with the token from gh
+      ansible.builtin.assert:
+        that:
+          - registrations.stdout_lines | length == 2
+          - >-
+            'register --unattended --disableupdate --replace --url https://github.com/acme/app
+            --name box-acme-app --work _work token=REGTOKEN user=ghr-acme-app' in registrations.stdout_lines
+          - >-
+            'register --unattended --disableupdate --replace --url https://github.com/acme/lib
+            --name box-acme-lib --work _work token=REGTOKEN user=ghr-acme-lib' in registrations.stdout_lines
+        fail_msg: "{{ registrations.stdout }}"
+
+    - name: Look for the registration token on the server
+      ansible.builtin.command:
+        argv: [grep, -rIl, -e, REGTOKEN, -e, REMOVETOKEN, /etc, /opt, /usr/local/sbin, /var/cache/github-runner]
+      register: leaked
+      changed_when: false
+      failed_when: leaked.rc > 1
+
+    - name: Assert that no token is left on the server
+      ansible.builtin.assert:
+        that: leaked.stdout | length == 0
+        fail_msg: "Found in: {{ leaked.stdout }}"

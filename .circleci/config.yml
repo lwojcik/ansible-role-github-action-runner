@@ -16,9 +16,37 @@ jobs:
           command: ansible-lint
       - run:
           name: Lint shell scripts
-          command: shellcheck --shell=sh .githooks/commit-msg
+          command: shellcheck --shell=sh .githooks/commit-msg tests/*.sh molecule/default/files/*
+      - run:
+          name: Test the rendered scripts
+          command: tests/run.sh
+
+  molecule:
+    docker:
+      - image: cimg/python:3.14
+    resource_class: small
+    steps:
+      - checkout
+      # The test container runs on a separate Docker host, where it can be privileged.
+      - setup_remote_docker
+      - run:
+          name: Install the test tools
+          # Molecule's Docker driver needs rsync, which the image does not include.
+          command: |
+            sudo apt-get update
+            sudo apt-get install --yes --no-install-recommends rsync
+            pip install -r requirements-test.txt
+      - run:
+          name: Test the role
+          command: tests/molecule.sh
+          environment:
+            JUNIT_OUTPUT_DIR: test-results
+      - store_test_results:
+          path: test-results
+          when: always
 
 workflows:
   test:
     jobs:
       - check
+      - molecule

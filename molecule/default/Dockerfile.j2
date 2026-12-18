@@ -1,0 +1,6 @@
+FROM {{ item.image }}
+
+# sudo: the role registers each runner as its own unprivileged user.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends python3 systemd systemd-sysv sudo \
+    && rm -rf /var/lib/apt/lists/*

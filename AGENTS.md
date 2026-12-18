@@ -12,12 +12,14 @@ The role depends on no other role or collection. `templates/report.sh.j2` is the
 pip install -r requirements-test.txt
 ```
 
-| Command | Checks |
-|---|---|
-| `ansible-lint` | Ansible and YAML |
-| `shellcheck --shell=sh .githooks/commit-msg` | Shell scripts |
+| Command | Checks | Needs |
+|---|---|---|
+| `ansible-lint` | Ansible and YAML | |
+| `shellcheck --shell=sh .githooks/commit-msg tests/*.sh molecule/default/files/*` | Shell scripts | |
+| `tests/run.sh` | Renders every template, lints the rendered scripts, runs the check and cleanup scripts against stubbed `systemctl`, `docker`, `curl` and `alert` | `ansible-playbook`, `shellcheck` |
+| `tests/molecule.sh` | The role converges on Debian 13 with systemd, is idempotent, registers, unregisters and removes runners, mails about a stopped one, and refuses public repos and bad names | Docker with privileged containers, `rsync` |
 
-The role registers with GitHub, so it has no automated test. Try changes on a real server.
+The tests never contact GitHub: `gh` is a stub and the runner release is a fake tarball. They test the role, not the runner. Docker mode is covered only by `tests/run.sh`; try it on a real server.
 
 ## Conventions and releases
 

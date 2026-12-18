@@ -2,3 +2,6 @@
 skip_list:
   # The variables are prefixed github_runner_, not with the role's Galaxy name.
   - var-naming[no-role-prefix]
+exclude_paths:
+  # Applies the role from /role inside the test container, which lint cannot resolve.
+  - tests/converge/converge.yml

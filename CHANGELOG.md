@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+### Refactoring
+
+- Leave the check of the runner mode to the argument specs
+
 ## 0.1.3
 
 ### Fixes

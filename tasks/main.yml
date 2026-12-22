@@ -98,12 +98,6 @@
   loop_control:
     label: "{{ item.item }}"
 
-- name: Check the runner mode
-  ansible.builtin.assert:
-    that: github_runner_mode in ['host', 'docker']
-    fail_msg: github_runner_mode must be host or docker.
-    quiet: true
-
 - name: Find the architecture
   ansible.builtin.command:
     argv: [dpkg, --print-architecture]
